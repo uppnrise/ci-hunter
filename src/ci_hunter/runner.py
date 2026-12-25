@@ -93,9 +93,15 @@ def _fetch_and_store_timings(
     run_limit: int | None,
 ) -> _TimingStats:
     stats = _TimingStats()
-    runs_sorted = sorted(runs, key=lambda run: run.run_number)
+    # run_number is per workflow, so order by creation time and apply the limit per
+    # workflow; otherwise a busy workflow's runs would crowd out the others.
+    runs_sorted = sorted(runs, key=lambda run: (run.created_at, run.run_number))
     if run_limit is not None:
-        runs_sorted = runs_sorted[-run_limit:]
+        by_workflow: dict[int | None, list] = {}
+        for run in runs_sorted:
+            by_workflow.setdefault(getattr(run, "workflow_id", None), []).append(run)
+        keep = {run.id for group in by_workflow.values() for run in group[-run_limit:]}
+        runs_sorted = [run for run in runs_sorted if run.id in keep]
     # Runs already fetched on a previous invocation (persistent DB) are not downloaded again.
     have_steps = storage.run_ids_with_steps(repo)
     have_tests = storage.run_ids_with_test_durations(repo)

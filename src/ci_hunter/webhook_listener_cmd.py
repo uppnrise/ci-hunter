@@ -54,8 +54,10 @@ def main(
         append_job(args.queue_file, job)
         return True
 
-    shared_secret = os.environ.get(ENV_SECRET)
-    auth_token = os.environ.get(ENV_AUTH_TOKEN)
+    # An empty value (e.g. from an unset env substitution) means "not configured"; an
+    # empty HMAC key would otherwise be accepted as a valid signature key.
+    shared_secret = os.environ.get(ENV_SECRET) or None
+    auth_token = os.environ.get(ENV_AUTH_TOKEN) or None
     if not shared_secret and not auth_token:
         out.write(
             f"warning: no {ENV_SECRET} or {ENV_AUTH_TOKEN} set; "

@@ -125,7 +125,8 @@ def _compute_backoff(
 ) -> float:
     retry_after = _parse_retry_after(response)
     if retry_after is not None:
-        return retry_after + _jitter(base)
+        # Never sleep longer than the rate-limit cap, whatever status carried the header.
+        return min(retry_after, MAX_RATE_LIMIT_WAIT_SECONDS) + _jitter(base)
     return base * (2 ** (attempts - 1)) + _jitter(base)
 
 

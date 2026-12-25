@@ -68,12 +68,16 @@ Full tracking of the findings from the repository review. `Done` items are shipp
 - Done: run durations mixed all workflows, queued/running/failed/cancelled runs and queue time. Now per workflow, success-only, measured from `run_started_at`.
 - Done: samples were ordered by `run_number`, which is per workflow. Now ordered by `created_at`.
 - Open: baselines still mix branches. Compare PR runs against default-branch history (store `head_branch`/`event`, add a branch filter).
+- Done (review round 2): `timings_run_limit` was applied by global `run_number`, starving workflows with small run numbers; now per workflow ordered by `created_at`.
+- Done (review round 2): legacy rows without `workflow_id` (after upgrading an old DB) were treated as an extra workflow and split baselines; they are now ignored once attributable runs exist.
+- Open: the 200-run fetch window is shared by all workflows, so a rarely run workflow can end up with too little history. Expose `max_runs` in CLI/config or paginate per workflow (`/actions/workflows/{id}/runs`).
 - Open: re-runs of the same run id overwrite `updated_at`/`run_started_at`; attempt-aware durations are not modelled.
 
 ### GitHub API usage
 - Done: unbounded pagination (now `max_runs`, default 200) and no `status` filter (now `completed`).
 - Done: secondary rate limits (`403` + `Retry-After` / `X-RateLimit-Remaining: 0`) were not retried; waits above 60 s fail fast.
 - Done: installation token was requested twice per run; now cached until near expiry.
+- Done (review round 2): a large `Retry-After` on a 5xx response could make the CLI sleep for hours; every wait is now capped at 60 s.
 - Open: no ETag / conditional requests, so unchanged history is still re-listed every run.
 - Open: no metrics/tracing for API usage and rate-limit headroom (see Observability below).
 
@@ -86,16 +90,21 @@ Full tracking of the findings from the repository review. `Done` items are shipp
 
 ### PR comments
 - Done: a new comment was posted on every run; now created once and updated in place (hidden marker, bot-authored only).
+- Open: the upsert gives up after 1000 comments and only recognises bot-authored comments, so a PR with more comments or a PAT-authenticated poster gets a new comment per run. Match on the authenticated login and search newest-first.
 - Open: no GitHub check-run / commit status integration (already listed under medium-term).
 
 ### Storage / DB
 - Done: default `:memory:` database discarded history; default is now `ci_hunter.db`, and already-stored timings are not refetched.
 - Done: no index for per-workflow queries (Alembic `0002`); schema duplicated between `Storage._init_schema` and Alembic is now guarded by a parity test.
 - Open: still two sources of truth for the schema. Consider SQLite via Alembic only, or SQLAlchemy Core models for both.
+- Open: the default `ci_hunter.db` is created relative to the working directory, even for `--dry-run`. Resolve to a stable data dir and skip persistence on dry runs; also close `Storage` in `cli.main` (the looping worker leaves one SQLite connection per job).
+- Open: `Storage._upgrade_sqlite_workflow_runs` can race when two processes upgrade an old file simultaneously (`duplicate column name`); catch it or re-check under a write lock.
 - Open: no retention/pruning of old runs and samples.
 
 ### Security / robustness
 - Done: unbounded log/artifact downloads and zip bombs (download cap, entry/size caps on actually-read bytes).
+- Done (review round 2): zip limits also counted non-XML entries, so a large log next to `report.xml` discarded the whole artifact; limits now apply to JUnit `.xml` entries only.
+- Done (review round 2): an empty `CI_HUNTER_WEBHOOK_SECRET`/`..._AUTH_TOKEN` was treated as configured (accepting an empty HMAC key); empty now means unconfigured.
 - Done: JUnit parsed with `xml.etree`; now `defusedxml`.
 - Done: unvalidated `repo`/`commit` flowed into API URLs from CLI, queue file and webhook payloads.
 - Done: single-threaded listener with no socket timeout (slowloris); now threaded with timeouts, and a startup warning when no secret/token is configured.

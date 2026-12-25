@@ -77,9 +77,8 @@ def _download_artifact_zip(
 
 
 def _xml_texts(zip_bytes: bytes):
-    for name, text in iter_zip_texts(zip_bytes):
-        if name.lower().endswith(".xml"):
-            yield text
+    for _name, text in iter_zip_texts(zip_bytes, include=lambda n: n.lower().endswith(".xml")):
+        yield text
 
 
 def _parse_junit_zip(zip_bytes: bytes) -> list[TestDuration]:

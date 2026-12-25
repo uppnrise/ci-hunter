@@ -367,3 +367,139 @@ def test_cli_default_comment_poster_is_upsert():
 
     assert inspect.signature(cli.main).parameters["comment_poster"].default is upsert_pr_comment
     assert cli.DEFAULT_DB != ":memory:"
+
+
+# --- second review round -------------------------------------------------------
+
+
+def test_timings_run_limit_is_applied_per_workflow():
+    from ci_hunter.github.client import WorkflowRun
+    from ci_hunter.runner import fetch_store_analyze
+    from ci_hunter.steps import StepDuration
+    from ci_hunter.storage import Storage
+
+    def run(run_id, number, workflow_id, minute):
+        return WorkflowRun(
+            run_id, number, "completed", "success", f"2026-01-01T00:{minute:02d}:00Z",
+            f"2026-01-01T00:{minute:02d}:10Z", "abc", workflow_id=workflow_id, name=str(workflow_id),
+        )
+
+    # Workflow 1 has huge run numbers, workflow 2 small ones: a global run_number sort
+    # would pick only workflow 1's runs.
+    runs = [run(i, 5000 + i, 1, i) for i in range(1, 6)] + [run(100 + i, i, 2, i) for i in range(1, 4)]
+
+    class Auth:
+        def get_installation_token(self):
+            return type("T", (), {"token": "t", "expires_at": "x"})()
+
+    class Client:
+        def list_workflow_runs(self, repo):
+            return runs
+
+    fetched = []
+
+    def step_fetcher(*, token, repo, run_id):
+        fetched.append(run_id)
+        return [StepDuration("build/x", 1.0)]
+
+    fetch_store_analyze(auth=Auth(), client_factory=lambda _t: Client(), storage=Storage(":memory:"),
+                        repo=REPO, min_delta_pct=0.2, baseline_strategy="median",
+                        step_fetcher=step_fetcher, timings_run_limit=2)
+
+    assert sorted(fetched) == [4, 5, 102, 103]
+
+
+@respx.mock
+def test_retry_after_on_5xx_is_capped():
+    from unittest import mock
+
+    from ci_hunter.github.http import MAX_RATE_LIMIT_WAIT_SECONDS, request_with_retry
+
+    url = "https://api.github.com/overloaded"
+    respx.get(url).mock(
+        side_effect=[
+            httpx.Response(503, headers={"Retry-After": "3600"}),
+            httpx.Response(200, json={"ok": True}),
+        ]
+    )
+
+    with mock.patch("time.sleep") as sleeper:
+        request_with_retry("GET", url, max_retries=1)
+
+    assert sleeper.call_args.args[0] <= MAX_RATE_LIMIT_WAIT_SECONDS + 1
+
+
+def test_zip_limits_ignore_entries_rejected_by_include():
+    data = _zip({"report.xml": "<a/>", "coverage.bin": "0" * 1_000_000})
+
+    names = [
+        name
+        for name, _ in iter_zip_texts(
+            data, max_entry_bytes=1000, include=lambda n: n.endswith(".xml")
+        )
+    ]
+    assert names == ["report.xml"]
+    with pytest.raises(UnsafeArchiveError):
+        list(iter_zip_texts(data, max_entry_bytes=1000))
+
+
+def test_artifact_with_large_non_xml_file_still_yields_junit():
+    from ci_hunter.github.artifacts import _parse_junit_zip
+
+    junit = '<testsuite><testcase classname="a" name="b" time="1.5"/></testsuite>'
+    data = _zip({"junit.xml": junit, "big.log": "x" * (60 * 1024 * 1024)})
+
+    assert [d.name for d in _parse_junit_zip(data)] == ["a::b"]
+
+
+def test_listener_treats_empty_secret_as_unconfigured(tmp_path, monkeypatch):
+    from ci_hunter.webhook_listener_cmd import main
+
+    monkeypatch.setenv("CI_HUNTER_WEBHOOK_SECRET", "")
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_AUTH_TOKEN", raising=False)
+    captured = {}
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 1)
+
+        def handle_request(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        return FakeServer()
+
+    out = io.StringIO()
+    main(["--queue-file", str(tmp_path / "q.jsonl"), "--once"], server_factory=factory, out=out)
+
+    assert captured["shared_secret"] is None
+    assert "unauthenticated" in out.getvalue()
+
+
+def test_legacy_rows_without_workflow_id_do_not_split_the_baseline():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.github.client import WorkflowRun
+    from ci_hunter.storage import Storage
+
+    def run(run_id, minute, workflow_id, name, seconds):
+        return WorkflowRun(
+            run_id, run_id, "completed", "success", f"2026-01-01T00:{minute:02d}:00Z",
+            f"2026-01-01T00:{minute:02d}:{seconds:02d}Z", "abc", workflow_id=workflow_id, name=name,
+        )
+
+    storage = Storage(":memory:")
+    storage.save_workflow_runs(
+        REPO,
+        [run(1, 1, None, None, 10), run(2, 2, None, None, 10)]
+        + [run(i, i, 7, "CI", 10) for i in range(3, 6)]
+        + [run(6, 6, 7, "CI", 30)],
+    )
+
+    result = analyze_repo_runs(storage, REPO, min_delta_pct=0.2)
+
+    # Not prefixed with a workflow name, and only the attributable runs form the baseline.
+    assert [r.metric for r in result.regressions] == ["run_duration_seconds"]
+    assert result.regressions[0].baseline == 10

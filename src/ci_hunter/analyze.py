@@ -70,6 +70,10 @@ def analyze_repo_runs(
 
     runs = storage.list_workflow_runs(repo)
     completed = [run for run in runs if _is_completed(run)]
+    if any(run.workflow_id is not None for run in completed):
+        # Rows stored before workflow metadata existed cannot be attributed to a workflow;
+        # keeping them would look like an extra workflow and split every baseline.
+        completed = [run for run in completed if run.workflow_id is not None]
     successful = [run for run in completed if _is_successful(run)]
     multi_workflow = len({run.workflow_id for run in completed}) > 1
     successful_ids = {run.id for run in successful}
