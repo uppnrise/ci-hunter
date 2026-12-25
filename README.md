@@ -5,10 +5,10 @@ CI Hunter is a small Python codebase for detecting CI run slowdowns. It currentl
 - fetches GitHub Actions workflow runs, logs, and artifacts (via a GitHub App installation token),
 - parses step timings (job-prefixed), JUnit test durations, and JUnit test outcomes (for recent runs),
 - stores workflow runs, step timings, test timings, and test outcomes in SQLite (default) or PostgreSQL via `--db`/`database_url`,
-- computes run-duration regressions with configurable baselines,
+- computes run-duration regressions with configurable baselines, **per workflow** and only from successful runs (queue time excluded),
 - detects step/test duration change points from recent window shifts,
 - detects flaky tests from historical outcomes,
-- renders markdown/JSON reports (with per-run/step/test regression sections, change-point sections, flaky-test section, and missing-data counts) and can post PR comments.
+- renders markdown/JSON reports (with per-run/step/test regression sections, change-point sections, flaky-test section, and missing-data counts) and can post PR comments (one comment per PR, updated in place on later runs).
 
 This repo is early-stage but includes a packaged console script (`ci-hunter`) and a Python-level entrypoint.
 
@@ -70,6 +70,25 @@ pytest -q tests/integration/test_postgres_integration.py
 docker compose -f docker-compose.postgres.yml down
 ```
 
+## What is analysed
+
+- Only **completed** runs are fetched (the most recent 200 by default, see
+  `GitHubActionsClient.list_workflow_runs(max_runs=...)`).
+- Run-duration baselines use **successful** runs only and are computed **per workflow**,
+  measured from `run_started_at` so time spent queued for a runner does not count.
+  When a repo has several workflows, metrics are prefixed with the workflow name.
+- Step/test durations are only downloaded for successful runs; test outcomes are
+  downloaded for every completed run (flaky detection needs the failures).
+- The default database is `ci_hunter.db` in the working directory, so history
+  accumulates across invocations and already-stored runs are not downloaded again.
+  Use `--db :memory:` for a throwaway run. On ephemeral CI runners, persist the file
+  (cache/artifact) or point `--db` at PostgreSQL, otherwise step/test analysis only sees
+  the last `--timings-run-limit` (default 10) runs.
+- Log and artifact downloads are capped (50 MiB per download, 200 MiB uncompressed,
+  5000 zip entries) and JUnit XML is parsed with `defusedxml`.
+- GitHub rate limits (`429`, and `403` with `Retry-After`/`X-RateLimit-Remaining: 0`) are
+  retried when the wait is at most 60 s; longer waits fail fast.
+
 ## Quick usage (current API)
 
 ```python
@@ -114,6 +133,7 @@ The console script is installed as `ci-hunter` and wraps `ci_hunter.cli.main`. I
 - `--min-history`
 - `--history-window`
   - applies to run/step/test regression baselines, step/test change-point analysis window, and flaky-test analysis window
+- `--change-point-window` (runs per comparison window, default `3`) and `--change-point-min-delta-pct` (defaults to `--min-delta-pct`)
 - `--commit` or `--branch` (for PR inference when `--pr-number` is omitted)
 - `--config` (YAML config file)
 - `--format {md,json}`
@@ -181,6 +201,9 @@ Listener defaults:
   - `CI_HUNTER_WEBHOOK_SECRET` enables GitHub `X-Hub-Signature-256` validation.
   - `CI_HUNTER_WEBHOOK_AUTH_TOKEN` requires `X-CI-HUNTER-TOKEN` header match.
   - `CI_HUNTER_WEBHOOK_MAX_BODY_BYTES` caps request size (default `1048576`).
+  - If neither `CI_HUNTER_WEBHOOK_SECRET` nor `CI_HUNTER_WEBHOOK_AUTH_TOKEN` is set the listener starts, but prints a warning: anyone who can reach the port can enqueue jobs. Always set at least one outside local testing.
+  - The listener is a small threaded stdlib server with a 10 s per-connection timeout and no TLS. Run it behind a reverse proxy; do not expose it to the internet directly.
+  - Payloads whose `repository.full_name` is not a plain `owner/name` or whose commit SHA is not hex are ignored.
 - Rejection behavior:
   - invalid/missing auth or signature returns `401`.
   - oversized request body returns `413`.
@@ -259,15 +282,33 @@ python -m ci_hunter.worker_cmd \
   --sleep-seconds 2
 ```
 
+The worker claims jobs under the queue lock, runs them **without** holding the lock
+(so the webhook listener can keep enqueueing), then settles the result:
+
+- a failed job (non-zero exit or exception) is re-queued at the back with an `attempts` counter;
+- after `--max-attempts` (default `3`) it is moved to `<queue-file>.dead` instead of blocking the queue;
+- delivery is at-most-once per claim: if the worker process is killed mid-job, that job is not retried.
+
 Note: queue file access uses best-effort OS-specific file locks (fcntl on Unix, msvcrt on Windows).
 
 ## Tests
+
+```bash
+ruff check .
+mypy
+```
+
+CI runs both before the tests.
 
 ```bash
 python -m pip install --require-hashes -r requirements-dev.txt
 python -m pip install --no-deps --no-build-isolation -e .
 python -m pytest -q
 ```
+
+## License
+
+MIT, see `LICENSE`.
 
 ## Docs
 

@@ -27,6 +27,8 @@ End-to-end blueprint for an agent that detects CI bottlenecks, attributes likely
 - Queue file locking: best-effort cross-platform lock helper
 - Storage foundation: SQLite + PostgreSQL backend support, with Alembic migration scaffold
 - Postgres operationalization: local docker compose profile + CI migration/integration workflow
+- Per-workflow, success-only duration baselines; idempotent PR comment; worker retries with dead-letter file
+- Input hardening: repo/commit validation, download and zip size limits, `defusedxml`
 
 ## 0) Scope and Modes
 - **Use cases**: PR regression commenting, scheduled branch monitoring, ChatOps queries, local dry-runs.

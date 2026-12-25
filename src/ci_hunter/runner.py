@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from collections.abc import Callable
 
-from ci_hunter.analyze import AnalysisResult, analyze_repo_runs
+from ci_hunter.analyze import DEFAULT_CHANGE_POINT_WINDOW, AnalysisResult, analyze_repo_runs
 from ci_hunter.github.auth import GitHubAppAuth
 from ci_hunter.github.client import GitHubActionsClient
-from ci_hunter.storage import Storage
-from ci_hunter.steps import StepDuration
 from ci_hunter.junit import TestDuration, TestOutcome
+from ci_hunter.steps import StepDuration
+from ci_hunter.storage import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +22,12 @@ def fetch_store_analyze(
     baseline_strategy: str,
     min_history: int = 1,
     history_window: int | None = None,
-    step_fetcher: Callable[[str, str, int], list[StepDuration]] | None = None,
-    test_fetcher: Callable[[str, str, int], list[TestDuration]] | None = None,
-    test_outcome_fetcher: Callable[[str, str, int], list[TestOutcome]] | None = None,
+    step_fetcher: Callable[..., list[StepDuration]] | None = None,
+    test_fetcher: Callable[..., list[TestDuration]] | None = None,
+    test_outcome_fetcher: Callable[..., list[TestOutcome]] | None = None,
     timings_run_limit: int | None = None,
+    change_point_window: int = DEFAULT_CHANGE_POINT_WINDOW,
+    change_point_min_delta_pct: float | None = None,
 ) -> AnalysisResult:
     installation = auth.get_installation_token()
     client = client_factory(installation.token)
@@ -50,6 +52,8 @@ def fetch_store_analyze(
         baseline_strategy=baseline_strategy,
         min_history=min_history,
         history_window=history_window,
+        change_point_window=change_point_window,
+        change_point_min_delta_pct=change_point_min_delta_pct,
     )
     return AnalysisResult(
         repo=analysis.repo,
@@ -83,17 +87,23 @@ def _fetch_and_store_timings(
     repo: str,
     runs: list,
     storage: Storage,
-    step_fetcher: Callable[[str, str, int], list[StepDuration]] | None,
-    test_fetcher: Callable[[str, str, int], list[TestDuration]] | None,
-    test_outcome_fetcher: Callable[[str, str, int], list[TestOutcome]] | None,
+    step_fetcher: Callable[..., list[StepDuration]] | None,
+    test_fetcher: Callable[..., list[TestDuration]] | None,
+    test_outcome_fetcher: Callable[..., list[TestOutcome]] | None,
     run_limit: int | None,
 ) -> _TimingStats:
     stats = _TimingStats()
     runs_sorted = sorted(runs, key=lambda run: run.run_number)
     if run_limit is not None:
         runs_sorted = runs_sorted[-run_limit:]
+    # Runs already fetched on a previous invocation (persistent DB) are not downloaded again.
+    have_steps = storage.run_ids_with_steps(repo)
+    have_tests = storage.run_ids_with_test_durations(repo)
+    have_outcomes = storage.run_ids_with_test_outcomes(repo)
     for run in runs_sorted:
-        if step_fetcher is not None:
+        # Duration baselines only use successful runs, so don't download timings for the rest.
+        wants_durations = run.conclusion in (None, "success")
+        if step_fetcher is not None and wants_durations and run.id not in have_steps:
             stats.step_attempted += 1
             try:
                 durations = step_fetcher(token=token, repo=repo, run_id=run.id)
@@ -114,12 +124,12 @@ def _fetch_and_store_timings(
                     run.id,
                     exc_info=True,
                 )
-        if test_fetcher is not None:
+        if test_fetcher is not None and wants_durations and run.id not in have_tests:
             stats.test_attempted += 1
             try:
-                durations = test_fetcher(token=token, repo=repo, run_id=run.id)
-                if durations:
-                    storage.save_test_durations(repo, run.id, durations)
+                test_durations = test_fetcher(token=token, repo=repo, run_id=run.id)
+                if test_durations:
+                    storage.save_test_durations(repo, run.id, test_durations)
                 else:
                     stats.test_failed += 1
                     logger.info(
@@ -135,7 +145,7 @@ def _fetch_and_store_timings(
                     run.id,
                     exc_info=True,
                 )
-        if test_outcome_fetcher is not None:
+        if test_outcome_fetcher is not None and run.id not in have_outcomes:
             try:
                 outcomes = test_outcome_fetcher(token=token, repo=repo, run_id=run.id)
                 if outcomes:

@@ -1,6 +1,4 @@
-from ci_hunter.migration_config import ENV_ALEMBIC_URL
-from ci_hunter.migration_config import resolve_alembic_url
-
+from ci_hunter.migration_config import ENV_ALEMBIC_URL, resolve_alembic_url
 
 DEFAULT_URL = "postgresql://user:pass@localhost:5432/ci_hunter"
 OVERRIDE_URL = "postgresql://postgres:postgres@127.0.0.1:5433/ci_hunter_test"

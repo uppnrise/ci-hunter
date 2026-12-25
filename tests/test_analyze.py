@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from ci_hunter.analyze import AnalysisResult, analyze_repo_runs
 from ci_hunter.detection import BASELINE_STRATEGY_MEDIAN, ChangePoint, Flake
 from ci_hunter.github.client import WorkflowRun
@@ -395,3 +397,130 @@ def test_analyze_repo_runs_detects_step_and_test_change_points():
             window_size=3,
         )
     ]
+
+
+def _run(run_id, number, *, workflow_id, name, duration, conclusion="success",
+         status="completed", day=1, queued=0):
+    from datetime import datetime, timedelta
+
+    created = datetime(2026, 1, day, 0, 0, tzinfo=UTC) + timedelta(minutes=number)
+    started = created + timedelta(seconds=queued)
+    updated = started + timedelta(seconds=duration)
+    from ci_hunter.github.client import WorkflowRun
+
+    return WorkflowRun(
+        id=run_id,
+        run_number=number,
+        status=status,
+        conclusion=conclusion,
+        created_at=created.isoformat().replace("+00:00", "Z"),
+        updated_at=updated.isoformat().replace("+00:00", "Z"),
+        head_sha="abc",
+        workflow_id=workflow_id,
+        name=name,
+        run_started_at=started.isoformat().replace("+00:00", "Z"),
+    )
+
+
+def test_run_regressions_are_computed_per_workflow():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.storage import Storage
+
+    storage = Storage(":memory:")
+    # "lint" is steady at 120s, "build" is steady at 2400s: mixed together this would
+    # look like constant 20x swings, per workflow neither regresses...
+    runs = []
+    for i in range(1, 6):
+        runs.append(_run(i, i, workflow_id=1, name="lint", duration=120))
+        runs.append(_run(100 + i, i, workflow_id=2, name="build", duration=2400))
+    # ...until build gets 50% slower.
+    runs.append(_run(200, 6, workflow_id=2, name="build", duration=3600))
+    storage.save_workflow_runs("acme/repo", runs)
+
+    result = analyze_repo_runs(storage, "acme/repo", min_delta_pct=0.2)
+
+    assert [r.metric for r in result.regressions] == ["build: run_duration_seconds"]
+    assert result.regressions[0].baseline == 2400
+    assert result.regressions[0].current == 3600
+
+
+def test_run_regressions_ignore_failed_cancelled_and_running_runs():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.storage import Storage
+
+    storage = Storage(":memory:")
+    runs = [_run(i, i, workflow_id=1, name="ci", duration=100) for i in range(1, 5)]
+    runs.append(_run(10, 5, workflow_id=1, name="ci", duration=900, conclusion="failure"))
+    runs.append(_run(11, 6, workflow_id=1, name="ci", duration=5, conclusion="cancelled"))
+    runs.append(_run(12, 7, workflow_id=1, name="ci", duration=1, status="in_progress",
+                     conclusion=None))
+    storage.save_workflow_runs("acme/repo", runs)
+
+    result = analyze_repo_runs(storage, "acme/repo", min_delta_pct=0.2)
+
+    assert result.regressions == []
+    assert result.reason is None
+
+
+def test_run_duration_excludes_queue_time():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.storage import Storage
+
+    storage = Storage(":memory:")
+    runs = [_run(i, i, workflow_id=1, name="ci", duration=100, queued=0) for i in range(1, 5)]
+    # Same execution time as always, but it waited 10 minutes for a runner.
+    runs.append(_run(9, 5, workflow_id=1, name="ci", duration=100, queued=600))
+    storage.save_workflow_runs("acme/repo", runs)
+
+    result = analyze_repo_runs(storage, "acme/repo", min_delta_pct=0.2)
+
+    assert result.regressions == []
+
+
+def test_change_point_window_is_configurable():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.junit import TestDuration
+    from ci_hunter.storage import Storage
+
+    storage = Storage(":memory:")
+    runs = [_run(i, i, workflow_id=1, name="ci", duration=100) for i in range(1, 9)]
+    storage.save_workflow_runs("acme/repo", runs)
+    for index, run in enumerate(runs):
+        seconds = 10.0 if index < 4 else 20.0
+        storage.save_test_durations("acme/repo", run.id, [TestDuration("t::slow", seconds)])
+
+    default = analyze_repo_runs(storage, "acme/repo", min_delta_pct=0.2)
+    wide = analyze_repo_runs(
+        storage, "acme/repo", min_delta_pct=0.2, change_point_window=4
+    )
+    strict = analyze_repo_runs(
+        storage,
+        "acme/repo",
+        min_delta_pct=0.2,
+        change_point_window=4,
+        change_point_min_delta_pct=2.0,
+    )
+
+    assert [p.window_size for p in default.test_change_points] == [3]
+    assert [p.window_size for p in wide.test_change_points] == [4]
+    assert strict.test_change_points == []
+
+
+def test_flaky_detection_keeps_failed_runs():
+    from ci_hunter.analyze import analyze_repo_runs
+    from ci_hunter.junit import TestOutcome
+    from ci_hunter.storage import Storage
+
+    storage = Storage(":memory:")
+    runs = []
+    for i in range(1, 11):
+        conclusion = "failure" if i % 2 == 0 else "success"
+        runs.append(_run(i, i, workflow_id=1, name="ci", duration=100, conclusion=conclusion))
+    storage.save_workflow_runs("acme/repo", runs)
+    for index, run in enumerate(runs, start=1):
+        outcome = "failed" if index % 2 == 0 else "passed"
+        storage.save_test_outcomes("acme/repo", run.id, [TestOutcome("t::flaky", outcome)])
+
+    result = analyze_repo_runs(storage, "acme/repo", min_delta_pct=0.2)
+
+    assert [flake.test_name for flake in result.flakes] == ["t::flaky"]

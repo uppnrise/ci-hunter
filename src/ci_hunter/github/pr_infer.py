@@ -1,22 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
-
-import httpx
+from urllib.parse import quote
 
 from ci_hunter.github.client import (
-    AUTH_SCHEME,
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT_SECONDS,
-    GITHUB_ACCEPT_HEADER,
-    GITHUB_API_VERSION,
-    HEADER_ACCEPT,
-    HEADER_API_VERSION,
-    HEADER_AUTHORIZATION,
+    github_headers,
 )
 from ci_hunter.github.http import request_with_retry
 from ci_hunter.time_utils import parse_iso_datetime
+from ci_hunter.validation import validate_repo
 
 
 @dataclass(frozen=True)
@@ -29,10 +23,11 @@ def infer_pr_number(
     *,
     token: str,
     repo: str,
-    commit: Optional[str] = None,
-    branch: Optional[str] = None,
+    commit: str | None = None,
+    branch: str | None = None,
     base_url: str = DEFAULT_BASE_URL,
-) -> Optional[InferredPullRequest]:
+) -> InferredPullRequest | None:
+    validate_repo(repo)
     if commit:
         pulls = _list_pulls_for_commit(token, repo, commit, base_url)
     elif branch:
@@ -62,17 +57,13 @@ def _list_pulls_for_commit(
     commit: str,
     base_url: str,
 ) -> list[dict]:
+    quoted_commit = quote(commit, safe="")
     response = request_with_retry(
         "GET",
-        f"{base_url.rstrip('/')}/repos/{repo}/commits/{commit}/pulls",
-        headers={
-            HEADER_AUTHORIZATION: f"{AUTH_SCHEME} {token}",
-            HEADER_ACCEPT: GITHUB_ACCEPT_HEADER,
-            HEADER_API_VERSION: GITHUB_API_VERSION,
-        },
+        f"{base_url.rstrip('/')}/repos/{repo}/commits/{quoted_commit}/pulls",
+        headers=github_headers(token),
         timeout=DEFAULT_TIMEOUT_SECONDS,
     )
-    response.raise_for_status()
     return response.json()
 
 
@@ -87,12 +78,7 @@ def _list_pulls_for_branch(
         "GET",
         f"{base_url.rstrip('/')}/repos/{repo}/pulls",
         params={"state": "open", "head": f"{owner}:{branch}"},
-        headers={
-            HEADER_AUTHORIZATION: f"{AUTH_SCHEME} {token}",
-            HEADER_ACCEPT: GITHUB_ACCEPT_HEADER,
-            HEADER_API_VERSION: GITHUB_API_VERSION,
-        },
+        headers=github_headers(token),
         timeout=DEFAULT_TIMEOUT_SECONDS,
     )
-    response.raise_for_status()
     return response.json()

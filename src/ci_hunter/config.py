@@ -2,27 +2,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import yaml
 
 
 @dataclass(frozen=True)
 class AppConfig:
-    repo: Optional[str] = None
-    min_delta_pct: Optional[float] = None
-    baseline_strategy: Optional[str] = None
-    db: Optional[str] = None
-    timings_run_limit: Optional[int] = None
-    min_history: Optional[int] = None
-    history_window: Optional[int] = None
-    format: Optional[str] = None
-    dry_run: Optional[bool] = None
-    pr_number: Optional[int] = None
-    commit: Optional[str] = None
-    branch: Optional[str] = None
-    output_file: Optional[str] = None
-    no_comment: Optional[bool] = None
+    repo: str | None = None
+    min_delta_pct: float | None = None
+    baseline_strategy: str | None = None
+    db: str | None = None
+    timings_run_limit: int | None = None
+    min_history: int | None = None
+    history_window: int | None = None
+    format: str | None = None
+    dry_run: bool | None = None
+    pr_number: int | None = None
+    commit: str | None = None
+    branch: str | None = None
+    output_file: str | None = None
+    no_comment: bool | None = None
+    change_point_window: int | None = None
+    change_point_min_delta_pct: float | None = None
 
 
 def load_config(path: str | Path) -> AppConfig:
@@ -43,6 +45,8 @@ def load_config(path: str | Path) -> AppConfig:
         branch=data.get("branch"),
         output_file=data.get("output_file"),
         no_comment=_get_bool(data, "no_comment"),
+        change_point_window=_get_int(data, "change_point_window"),
+        change_point_min_delta_pct=_get_float(data, "change_point_min_delta_pct"),
     )
 
 
@@ -60,19 +64,19 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def _get_float(data: dict[str, Any], key: str) -> Optional[float]:
+def _get_float(data: dict[str, Any], key: str) -> float | None:
     if key not in data or data[key] is None:
         return None
     return float(data[key])
 
 
-def _get_int(data: dict[str, Any], key: str) -> Optional[int]:
+def _get_int(data: dict[str, Any], key: str) -> int | None:
     if key not in data or data[key] is None:
         return None
     return int(data[key])
 
 
-def _get_bool(data: dict[str, Any], key: str) -> Optional[bool]:
+def _get_bool(data: dict[str, Any], key: str) -> bool | None:
     if key not in data or data[key] is None:
         return None
     value = data[key]

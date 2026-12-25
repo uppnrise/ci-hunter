@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import xml.etree.ElementTree as ET
-from typing import List
+from dataclasses import dataclass
+
+from defusedxml import ElementTree as SafeET
 
 
 @dataclass(frozen=True)
@@ -24,8 +25,8 @@ class TestOutcome:
     outcome: str
 
 
-def parse_junit_durations(xml_text: str) -> List[TestDuration]:
-    root = ET.fromstring(xml_text)
+def parse_junit_durations(xml_text: str) -> list[TestDuration]:
+    root = SafeET.fromstring(xml_text)
     durations: list[TestDuration] = []
     for testcase in root.iter("testcase"):
         classname = testcase.attrib.get("classname", "").strip()
@@ -44,8 +45,8 @@ def parse_junit_durations(xml_text: str) -> List[TestDuration]:
     return durations
 
 
-def parse_junit_test_outcomes(xml_text: str) -> List[TestOutcome]:
-    root = ET.fromstring(xml_text)
+def parse_junit_test_outcomes(xml_text: str) -> list[TestOutcome]:
+    root = SafeET.fromstring(xml_text)
     outcomes: list[TestOutcome] = []
     for testcase in root.iter("testcase"):
         classname = testcase.attrib.get("classname", "").strip()

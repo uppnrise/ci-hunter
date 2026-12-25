@@ -1,7 +1,6 @@
 import httpx
 import respx
 
-from ci_hunter.github.comments import post_pr_comment
 from ci_hunter.github.client import (
     AUTH_SCHEME,
     DEFAULT_BASE_URL,
@@ -11,6 +10,7 @@ from ci_hunter.github.client import (
     HEADER_API_VERSION,
     HEADER_AUTHORIZATION,
 )
+from ci_hunter.github.comments import post_pr_comment
 
 REPO = "acme/repo"
 PR_NUMBER = 42

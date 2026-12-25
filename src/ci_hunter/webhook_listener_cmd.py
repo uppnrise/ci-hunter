@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from collections.abc import Callable
-from typing import TextIO
+from typing import Any, TextIO
 
 from ci_hunter.github.webhook_queue import enqueue_webhook_event
 from ci_hunter.job_queue_file import append_job
 from ci_hunter.queue import InMemoryJobQueue
-from ci_hunter.webhook_httpd_httpserver import serve_http
+from ci_hunter.webhook_service import serve_http
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -32,11 +33,11 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(
     argv: list[str] | None = None,
     *,
-    server_factory: Callable[..., object] = serve_http,
+    server_factory: Callable[..., Any] = serve_http,
     out: TextIO | None = None,
 ) -> int:
     args = _build_parser().parse_args(argv)
-    out = out or os.sys.stdout
+    out = out or sys.stdout
 
     def enqueue_handler(event: str, payload: dict[str, object]) -> bool:
         queue = InMemoryJobQueue()
@@ -53,13 +54,21 @@ def main(
         append_job(args.queue_file, job)
         return True
 
+    shared_secret = os.environ.get(ENV_SECRET)
+    auth_token = os.environ.get(ENV_AUTH_TOKEN)
+    if not shared_secret and not auth_token:
+        out.write(
+            f"warning: no {ENV_SECRET} or {ENV_AUTH_TOKEN} set; "
+            "webhook requests are unauthenticated\n"
+        )
+
     server = server_factory(
         host=args.host,
         port=args.port,
         enqueue_handler=enqueue_handler,
         log_fn=lambda message: out.write(f"{message}\n"),
-        shared_secret=os.environ.get(ENV_SECRET),
-        auth_token=os.environ.get(ENV_AUTH_TOKEN),
+        shared_secret=shared_secret,
+        auth_token=auth_token,
         max_body_bytes=_default_max_body_bytes(),
     )
     host, port = server.server_address

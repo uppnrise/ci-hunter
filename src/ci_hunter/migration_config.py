@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Mapping
-
+from collections.abc import Mapping
 
 ENV_ALEMBIC_URL = "CI_HUNTER_ALEMBIC_URL"
 

@@ -4,7 +4,6 @@ import zipfile
 import httpx
 import respx
 
-from ci_hunter.github.logs import fetch_run_step_durations
 from ci_hunter.github.client import (
     AUTH_SCHEME,
     DEFAULT_BASE_URL,
@@ -14,6 +13,7 @@ from ci_hunter.github.client import (
     HEADER_API_VERSION,
     HEADER_AUTHORIZATION,
 )
+from ci_hunter.github.logs import fetch_run_step_durations
 from ci_hunter.steps import StepDuration
 
 REPO = "acme/repo"

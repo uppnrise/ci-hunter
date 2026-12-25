@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import os
+import sys
 from typing import TextIO
 
 from ci_hunter.job_queue_file import append_job
 from ci_hunter.queue import AnalysisJob, InMemoryJobQueue
+from ci_hunter.validation import is_valid_repo
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -30,7 +31,7 @@ def main(
         parser.error("--queue-file cannot be used when a queue is provided")
     if queue is None and not args.queue_file:
         parser.error("--queue-file is required when no queue is provided")
-    out = out or os.sys.stdout
+    out = out or sys.stdout
     job = AnalysisJob(
         repo=args.repo,
         pr_number=args.pr_number,
@@ -54,6 +55,6 @@ def _positive_int(value: str) -> int:
 
 def _non_empty_string(value: str) -> str:
     text = value.strip()
-    if not text:
-        raise argparse.ArgumentTypeError("repo must be a non-empty string")
+    if not is_valid_repo(text):
+        raise argparse.ArgumentTypeError("repo must look like 'owner/name'")
     return text

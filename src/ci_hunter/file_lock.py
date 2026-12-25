@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+import importlib
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, Iterator
+from typing import IO, Any
 
-try:
-    import fcntl  # type: ignore[attr-defined]
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None
 
-try:
-    import msvcrt  # type: ignore[attr-defined]
-except ImportError:  # pragma: no cover - non-Windows
-    msvcrt = None
+def _optional_import(name: str) -> Any:
+    try:
+        return importlib.import_module(name)
+    except ImportError:  # pragma: no cover - platform dependent
+        return None
+
+
+fcntl = _optional_import("fcntl")  # Unix
+msvcrt = _optional_import("msvcrt")  # Windows
 
 
 @contextmanager
@@ -23,7 +26,7 @@ def locked_file(
     *,
     timeout_seconds: float = 5.0,
     poll_interval: float = 0.05,
-) -> Iterator[object]:
+) -> Iterator[IO[str]]:
     path.parent.mkdir(parents=True, exist_ok=True)
     start = time.monotonic()
     with open(path, mode, encoding="utf-8") as handle:
@@ -34,7 +37,7 @@ def locked_file(
                 break
             except BlockingIOError:
                 if time.monotonic() - start >= timeout_seconds:
-                    raise RuntimeError("file lock timed out")
+                    raise RuntimeError("file lock timed out") from None
                 time.sleep(poll_interval)
         try:
             yield handle
@@ -42,7 +45,7 @@ def locked_file(
             _unlock(handle, lock_length)
 
 
-def _try_lock(handle: IO[object], lock_length: int) -> None:
+def _try_lock(handle: IO[str], lock_length: int) -> None:
     if fcntl is not None:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return
@@ -52,7 +55,7 @@ def _try_lock(handle: IO[object], lock_length: int) -> None:
     raise RuntimeError("No file locking backend available")
 
 
-def _unlock(handle: IO[object], lock_length: int) -> None:
+def _unlock(handle: IO[str], lock_length: int) -> None:
     if fcntl is not None:
         fcntl.flock(handle, fcntl.LOCK_UN)
         return

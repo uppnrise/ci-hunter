@@ -1,4 +1,5 @@
 import sqlite3
+
 import pytest
 
 from ci_hunter.github.client import WorkflowRun
