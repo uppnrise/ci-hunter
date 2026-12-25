@@ -74,9 +74,9 @@ def test_scheduler_cmd_uses_file_lock(tmp_path, monkeypatch):
     queue_path = tmp_path / "queue.jsonl"
     calls: list[Path] = []
 
-    import ci_hunter.job_queue_file as job_queue_file
-
     from contextlib import contextmanager
+
+    import ci_hunter.job_queue_file as job_queue_file
 
     @contextmanager
     def fake_locked_file(path: Path, mode: str, **_kwargs):

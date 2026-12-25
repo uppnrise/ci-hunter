@@ -1,27 +1,21 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import time
-from typing import Optional
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
-import httpx
 import jwt
 
 from ci_hunter.github.client import (
-    AUTH_SCHEME,
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT_SECONDS,
-    GITHUB_ACCEPT_HEADER,
-    GITHUB_API_VERSION,
-    HEADER_ACCEPT,
-    HEADER_API_VERSION,
-    HEADER_AUTHORIZATION,
+    github_headers,
 )
 from ci_hunter.github.http import request_with_retry
 
-
 DEFAULT_JWT_TTL_SECONDS = 9 * 60
 JWT_ISSUED_AT_SKEW_SECONDS = 60
+TOKEN_REFRESH_MARGIN_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -43,20 +37,23 @@ class GitHubAppAuth:
         self._installation_id = installation_id
         self._private_key_pem = private_key_pem
         self._base_url = base_url.rstrip("/")
+        self._cached: InstallationToken | None = None
 
     def get_installation_token(self) -> InstallationToken:
+        """Return a valid installation token, reusing the cached one until it nears expiry."""
+        if self._cached is not None and not _is_expiring(self._cached.expires_at):
+            return self._cached
+        self._cached = self._fetch_installation_token()
+        return self._cached
+
+    def _fetch_installation_token(self) -> InstallationToken:
         jwt_token = self._create_jwt()
         response = request_with_retry(
             "POST",
             f"{self._base_url}/app/installations/{self._installation_id}/access_tokens",
-            headers={
-                HEADER_AUTHORIZATION: f"{AUTH_SCHEME} {jwt_token}",
-                HEADER_ACCEPT: GITHUB_ACCEPT_HEADER,
-                HEADER_API_VERSION: GITHUB_API_VERSION,
-            },
+            headers=github_headers(jwt_token),
             timeout=DEFAULT_TIMEOUT_SECONDS,
         )
-        response.raise_for_status()
         payload = response.json()
         return InstallationToken(
             token=payload["token"],
@@ -72,3 +69,14 @@ class GitHubAppAuth:
             "iss": self._app_id,
         }
         return jwt.encode(payload, self._private_key_pem, algorithm="RS256")
+
+
+def _is_expiring(expires_at: str) -> bool:
+    try:
+        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=UTC)
+    remaining = (expiry - datetime.now(UTC)).total_seconds()
+    return remaining <= TOKEN_REFRESH_MARGIN_SECONDS

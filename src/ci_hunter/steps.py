@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import re
-from typing import List
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 
 @dataclass(frozen=True)
@@ -18,7 +17,7 @@ MAX_FRACTIONAL_SECONDS = 6
 UTF8_BOM = "\ufeff"
 
 
-def parse_step_durations(log_text: str) -> List[StepDuration]:
+def parse_step_durations(log_text: str) -> list[StepDuration]:
     """Parse GitHub Actions log lines and return per-step durations.
 
     This expects log lines that begin with an ISO-8601 timestamp and include
@@ -41,7 +40,7 @@ def parse_step_durations(log_text: str) -> List[StepDuration]:
             steps.append((name, timestamp))
 
     durations: list[StepDuration] = []
-    for (name, start), (_, end) in zip(steps, steps[1:]):
+    for (name, start), (_, end) in zip(steps, steps[1:], strict=False):
         durations.append(
             StepDuration(
                 name=name,
@@ -65,7 +64,7 @@ def _parse_iso_datetime(value: str) -> datetime:
     normalized = _normalize_iso_timestamp(value)
     parsed = datetime.fromisoformat(normalized)
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
+        return parsed.replace(tzinfo=UTC)
     return parsed
 
 

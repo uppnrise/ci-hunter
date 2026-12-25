@@ -1,7 +1,5 @@
 import io
 import json
-import os
-from pathlib import Path
 
 import pytest
 
@@ -249,3 +247,69 @@ def test_webhook_listener_env_max_body_bytes_fallback(tmp_path, monkeypatch):
 
     assert exit_code == 0
     assert captured["max_body_bytes"] == 1024 * 1024
+
+
+class _NoopServer:
+    server_address = ("127.0.0.1", 8000)
+
+    def handle_request(self):
+        return None
+
+    def serve_forever(self):
+        return None
+
+    def server_close(self):
+        return None
+
+
+def _noop_factory(*, host, port, enqueue_handler, log_fn, shared_secret, auth_token, max_body_bytes):
+    return _NoopServer()
+
+
+def _run_listener(tmp_path):
+    output = io.StringIO()
+    exit_code = main(
+        ["--queue-file", str(tmp_path / "queue.jsonl"), "--once"],
+        server_factory=_noop_factory,
+        out=output,
+    )
+    assert exit_code == 0
+    return output.getvalue()
+
+
+def test_webhook_listener_warns_when_unauthenticated(tmp_path, monkeypatch):
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_AUTH_TOKEN", raising=False)
+
+    lines = _run_listener(tmp_path).splitlines()
+
+    assert lines[0] == (
+        "warning: no CI_HUNTER_WEBHOOK_SECRET or CI_HUNTER_WEBHOOK_AUTH_TOKEN set; "
+        "webhook requests are unauthenticated"
+    )
+    assert lines[1].startswith("listening on ")
+
+
+@pytest.mark.parametrize(
+    ("secret", "token"),
+    [("secret123", None), (None, "token123"), ("secret123", "token123")],
+)
+def test_webhook_listener_no_warning_when_auth_configured(tmp_path, monkeypatch, secret, token):
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_AUTH_TOKEN", raising=False)
+    if secret:
+        monkeypatch.setenv("CI_HUNTER_WEBHOOK_SECRET", secret)
+    if token:
+        monkeypatch.setenv("CI_HUNTER_WEBHOOK_AUTH_TOKEN", token)
+
+    output = _run_listener(tmp_path)
+
+    assert "warning" not in output
+    assert output.startswith("listening on ")
+
+
+def test_webhook_listener_warns_when_auth_env_is_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("CI_HUNTER_WEBHOOK_SECRET", "")
+    monkeypatch.delenv("CI_HUNTER_WEBHOOK_AUTH_TOKEN", raising=False)
+
+    assert "unauthenticated" in _run_listener(tmp_path)

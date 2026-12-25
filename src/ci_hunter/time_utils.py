@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def parse_iso_datetime(value: str) -> datetime:
@@ -8,5 +8,5 @@ def parse_iso_datetime(value: str) -> datetime:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
+        return parsed.replace(tzinfo=UTC)
     return parsed

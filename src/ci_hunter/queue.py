@@ -10,6 +10,7 @@ class AnalysisJob:
     pr_number: int
     commit: str | None
     branch: str | None
+    attempts: int = 0
 
 
 class InMemoryJobQueue:

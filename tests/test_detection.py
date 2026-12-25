@@ -3,16 +3,16 @@ import pytest
 from ci_hunter.detection import (
     BASELINE_STRATEGY_MEDIAN,
     BASELINE_STRATEGY_TRIMMED_MEAN,
-    ChangePoint,
-    DetectionResult,
-    Flake,
     METRIC_RUN_DURATION_SECONDS,
     REASON_INSUFFICIENT_HISTORY,
     REASON_NON_POSITIVE_BASELINE,
+    ChangePoint,
+    DetectionResult,
+    Flake,
     Regression,
     detect_run_duration_change_points,
-    detect_test_flakes,
     detect_run_duration_regressions,
+    detect_test_flakes,
 )
 
 DURATION_BASELINE = 10.0

@@ -138,7 +138,7 @@ def test_fetch_store_analyze_fetches_step_and_test_durations():
         test_calls.append(run_id)
         return [TestDuration(name="tests.test_alpha", duration_seconds=float(run_id))]
 
-    result = fetch_store_analyze(
+    fetch_store_analyze(
         auth=DummyAuth(),
         client_factory=client_factory,
         storage=storage,

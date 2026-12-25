@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ci_hunter.github.webhook_cli_bridge import run_cli_for_trigger
 from ci_hunter.github.webhook import WebhookTrigger
+from ci_hunter.github.webhook_cli_bridge import run_cli_for_trigger
 from ci_hunter.queue import AnalysisJob, InMemoryJobQueue
 
 

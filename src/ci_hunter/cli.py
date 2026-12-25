@@ -2,26 +2,31 @@ from __future__ import annotations
 
 import argparse
 import os
-from typing import Callable, Mapping, TextIO
+import sys
+from collections.abc import Callable, Mapping
+from typing import TextIO
 
 from ci_hunter.config import AppConfig, load_config
 from ci_hunter.detection import BASELINE_STRATEGY_MEDIAN
+from ci_hunter.github.artifacts import (
+    fetch_junit_durations_from_artifacts,
+    fetch_junit_test_outcomes_from_artifacts,
+)
 from ci_hunter.github.auth import GitHubAppAuth
-from ci_hunter.github.artifacts import fetch_junit_durations_from_artifacts
-from ci_hunter.github.artifacts import fetch_junit_test_outcomes_from_artifacts
 from ci_hunter.github.client import GitHubActionsClient
-from ci_hunter.github.comments import post_pr_comment
+from ci_hunter.github.comments import upsert_pr_comment
 from ci_hunter.github.logs import fetch_run_step_durations
 from ci_hunter.github.pr_infer import InferredPullRequest, infer_pr_number
-from ci_hunter.runner import fetch_store_analyze
 from ci_hunter.report import render_json_report, render_markdown_report
+from ci_hunter.runner import fetch_store_analyze
 from ci_hunter.storage import Storage, StorageConfig
-
+from ci_hunter.validation import validate_repo
 
 DEFAULT_MIN_DELTA_PCT = 0.2
-DEFAULT_DB = ":memory:"
+DEFAULT_DB = "ci_hunter.db"
 DEFAULT_TIMINGS_RUN_LIMIT = 10
 DEFAULT_MIN_HISTORY = 1
+DEFAULT_CHANGE_POINT_WINDOW = 3
 FORMAT_MARKDOWN = "md"
 FORMAT_JSON = "json"
 
@@ -36,6 +41,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timings-run-limit", type=int, default=None)
     parser.add_argument("--min-history", type=int, default=None)
     parser.add_argument("--history-window", type=int, default=None)
+    parser.add_argument("--change-point-window", type=int, default=None)
+    parser.add_argument("--change-point-min-delta-pct", type=float, default=None)
     parser.add_argument("--pr-number", type=int)
     parser.add_argument("--commit")
     parser.add_argument("--branch")
@@ -55,13 +62,13 @@ def main(
     pr_infer: Callable[..., InferredPullRequest | None] = infer_pr_number,
     markdown_renderer: Callable[..., str] = render_markdown_report,
     json_renderer: Callable[..., str] = render_json_report,
-    comment_poster: Callable[..., int] = post_pr_comment,
+    comment_poster: Callable[..., int] = upsert_pr_comment,
     out: TextIO | None = None,
 ) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     env = os.environ if env is None else env
-    out = out or os.sys.stdout
+    out = out or sys.stdout
 
     config = _load_optional_config(args.config)
     args = _merge_config(args, config)
@@ -88,6 +95,8 @@ def main(
         baseline_strategy=args.baseline_strategy,
         min_history=args.min_history,
         history_window=args.history_window,
+        change_point_window=args.change_point_window,
+        change_point_min_delta_pct=args.change_point_min_delta_pct,
         timings_run_limit=args.timings_run_limit,
         step_fetcher=fetch_run_step_durations,
         test_fetcher=fetch_junit_durations_from_artifacts,
@@ -141,6 +150,10 @@ def _merge_config(args: argparse.Namespace, config: AppConfig) -> argparse.Names
     _apply_if_missing(merged, "branch", config.branch)
     _apply_if_missing(merged, "output_file", getattr(config, "output_file", None))
     _apply_if_missing(merged, "no_comment", getattr(config, "no_comment", None))
+    _apply_if_missing(merged, "change_point_window", config.change_point_window)
+    _apply_if_missing(
+        merged, "change_point_min_delta_pct", config.change_point_min_delta_pct
+    )
     return merged
 
 
@@ -157,6 +170,7 @@ def _apply_if_missing(args: argparse.Namespace, key: str, value: object | None) 
 def _apply_defaults(args: argparse.Namespace) -> None:
     if args.repo is None:
         raise ValueError("--repo is required")
+    validate_repo(args.repo)
     if args.min_delta_pct is None:
         args.min_delta_pct = DEFAULT_MIN_DELTA_PCT
     if args.baseline_strategy is None:
@@ -167,6 +181,8 @@ def _apply_defaults(args: argparse.Namespace) -> None:
         args.timings_run_limit = DEFAULT_TIMINGS_RUN_LIMIT
     if args.min_history is None:
         args.min_history = DEFAULT_MIN_HISTORY
+    if args.change_point_window is None:
+        args.change_point_window = DEFAULT_CHANGE_POINT_WINDOW
     if args.format is None:
         args.format = FORMAT_MARKDOWN
     if args.dry_run is None:

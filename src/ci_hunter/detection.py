@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import statistics
-from typing import Iterable, List, Optional
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
 
 from ci_hunter.junit import TEST_OUTCOME_FAILED, TEST_OUTCOME_PASSED
 
@@ -27,8 +28,8 @@ DEFAULT_TRIM_RATIO = 0.1
 
 @dataclass(frozen=True)
 class DetectionResult:
-    regressions: List[Regression]
-    reason: Optional[str]
+    regressions: list[Regression]
+    reason: str | None
 
 
 @dataclass(frozen=True)
@@ -96,10 +97,10 @@ def detect_run_duration_regressions(
 
 
 def _compute_baseline(
-    values: List[float],
+    values: list[float],
     strategy: str,
     trim_ratio: float,
-) -> Optional[float]:
+) -> float | None:
     if not values:
         return None
 
@@ -120,7 +121,7 @@ def _compute_baseline(
 
 
 def detect_test_flakes(
-    samples: Iterable[object],
+    samples: Iterable[Any],
     *,
     min_fail_rate: float = 0.2,
     min_failures: int = 2,
@@ -138,9 +139,9 @@ def detect_test_flakes(
 
     by_name: dict[str, list[tuple[int, str]]] = {}
     for sample in samples:
-        test_name = getattr(sample, "test_name")
-        run_number = getattr(sample, "run_number")
-        outcome = str(getattr(sample, "outcome")).strip().lower()
+        test_name = sample.test_name
+        run_number = sample.run_number
+        outcome = str(sample.outcome).strip().lower()
         by_name.setdefault(test_name, []).append((run_number, outcome))
 
     flakes: list[Flake] = []

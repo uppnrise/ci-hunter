@@ -6,7 +6,6 @@ import pytest
 from ci_hunter.github.client import WorkflowRun
 from ci_hunter.storage import Storage, StorageConfig
 
-
 TEST_DB_ENV = "CI_HUNTER_POSTGRES_TEST_URL"
 ALEMBIC_URL_ENV = "CI_HUNTER_ALEMBIC_URL"
 DEFAULT_TEST_DB_URL = "postgresql://postgres:postgres@127.0.0.1:5433/ci_hunter_test"

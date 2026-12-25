@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from ci_hunter.cli import main as cli_main
 from ci_hunter.github.webhook_cli import run_webhook_from_text
@@ -40,5 +40,5 @@ def main(
 
 
 def _read_payload_file(path: str) -> str:
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, encoding="utf-8") as handle:
         return handle.read()
