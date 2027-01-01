@@ -896,9 +896,9 @@ sqlalchemy==2.1.10 \
     # via
     #   ci-hunter (pyproject.toml)
     #   alembic
-types-defusedxml==0.7.0.20260504 \
-    --hash=sha256:2ab2828a3f97111ba1c16cee273ad4124a831fc9198c41bf8368ff6ea48ad300 \
-    --hash=sha256:a959e3a0a43b93e464bd625d91ec9193a2703ddc10443bdd627792485fae0b10
+types-defusedxml==0.7.0.20261226 \
+    --hash=sha256:c08b7a1da8ba7ad404b78dfbd70a13cf110d8a28341f03423573d61d238bff43 \
+    --hash=sha256:c383af62864f9d1e54855cf7ed6257df639d756e00e3732202ea492e505cec5a
     # via ci-hunter (pyproject.toml)
 types-pyyaml==6.0.12.20261223 \
     --hash=sha256:44e1b677c9ef8ef5aec744fcba218e7dc44e3d950ada971fdcbe447f617b46be \
